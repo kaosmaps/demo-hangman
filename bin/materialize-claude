@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# bin/materialize-claude — convert the .claude/ + bin/demo-hooks symlinks into
+# REAL copies (so this repo becomes self-contained, no source-of-truth needed).
+#
+# Use this when:
+#   - You can't clone the source-of-truth repo (offline / firewall)
+#   - You want a frozen snapshot of skills/hooks for archival
+#   - You're handing the repo to someone who will only have demo-hangman
+#
+# To go BACK to symlinks, run:
+#   ./bin/install-claude
+
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$REPO_ROOT"
+
+materialize() {
+  local link="$1"
+  if [[ ! -L "$link" ]]; then
+    if [[ -e "$link" ]]; then
+      echo "[materialize-claude] $link is already a real file/dir — skipping"
+      return
+    fi
+    echo "[materialize-claude] ERROR: $link does not exist (not a symlink, not a file)" >&2
+    return 1
+  fi
+  local target
+  target="$(readlink "$link")"
+  if [[ ! -e "$link" ]]; then
+    echo "[materialize-claude] ERROR: $link symlink is dangling (target $target not found)" >&2
+    echo "  Run ./bin/install-claude first to fix the symlink." >&2
+    return 1
+  fi
+  # Resolve to absolute path before deleting the symlink.
+  local resolved
+  resolved="$(cd "$(dirname "$link")" && cd "$(dirname "$target")" && pwd)/$(basename "$target")"
+  rm "$link"
+  cp -R "$resolved" "$link"
+  echo "[materialize-claude] ✓ $link  (copied from $resolved)"
+}
+
+echo "[materialize-claude] Converting symlinks to real copies …"
+echo
+materialize ".claude"
+materialize "bin/demo-hooks"
+
+# Make sure the script is executable after copy.
+[[ -f "bin/demo-hooks" ]] && chmod +x bin/demo-hooks
+
+# Hooks need executable bit too.
+find .claude/hooks -name "*.sh" -exec chmod +x {} \; 2>/dev/null || true
+
+echo
+echo "[materialize-claude] Done. The repo is now self-contained."
+echo "  To go back to symlinks: ./bin/install-claude"

@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# bin/install-claude — set up the .claude/ + bin/demo-hooks symlinks pointing
+# at the source-of-truth repo.
+#
+# Run this AFTER cloning demo-hangman if:
+#   - The .claude symlink is dangling (target not found)
+#   - You want to verify the setup
+#   - You moved the source-of-truth repo to a non-default location
+#
+# Audience flow:
+#   git clone https://github.com/kaosmaps/demo-ai-roundtable-2026-04-30
+#   git clone https://github.com/kaosmaps/demo-hangman
+#   cd demo-hangman
+#   ./bin/install-claude              # verifies + repairs symlinks
+#
+# If the source-of-truth lives elsewhere:
+#   ./bin/install-claude /path/to/demo-ai-roundtable-2026-04-30
+
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SOURCE_REPO_NAME="demo-ai-roundtable-2026-04-30"
+
+# Resolve where the source-of-truth lives.
+SOURCE_REPO="${1:-}"
+if [[ -z "$SOURCE_REPO" ]]; then
+  SOURCE_REPO="$(cd "$REPO_ROOT/.." && pwd)/${SOURCE_REPO_NAME}"
+fi
+
+# Make absolute so symlink targets are stable.
+if [[ ! -d "$SOURCE_REPO" ]]; then
+  cat >&2 <<MSG
+[install-claude] Source-of-truth repo not found at:
+  $SOURCE_REPO
+
+The demo-hangman skills + hooks are SYMLINKS into the source-of-truth repo.
+You need to clone it first as a sibling directory:
+
+  cd $(dirname "$SOURCE_REPO")
+  git clone https://github.com/kaosmaps/${SOURCE_REPO_NAME}
+
+Then re-run:
+
+  cd $REPO_ROOT
+  ./bin/install-claude
+
+Or, if you can't clone it (offline / firewall), use the materialize fallback
+to convert the symlinks into real copies:
+
+  ./bin/materialize-claude
+MSG
+  exit 1
+fi
+SOURCE_REPO="$(cd "$SOURCE_REPO" && pwd)"
+
+# Sanity-check the source has what we need.
+for required in ".claude/skills/demo-secrets/SKILL.md" ".claude/hooks/demo-secrets.sh" "bin/demo-hooks"; do
+  if [[ ! -e "$SOURCE_REPO/$required" ]]; then
+    echo "[install-claude] ERROR: source-of-truth incomplete — missing $required" >&2
+    echo "  in $SOURCE_REPO" >&2
+    exit 1
+  fi
+done
+
+cd "$REPO_ROOT"
+
+# Compute relative paths from the symlink's parent dir to the target.
+# .claude lives at repo root → relative path uses one `..`
+# bin/demo-hooks lives in bin/ → relative path uses two `..`
+relative_from() {
+  local from="$1"   # absolute dir where symlink lives
+  local to="$2"     # absolute target path
+  python3 -c 'import os,sys; print(os.path.relpath(sys.argv[2], sys.argv[1]))' "$from" "$to"
+}
+
+CLAUDE_TARGET="$(relative_from "$REPO_ROOT" "$SOURCE_REPO/.claude")"
+HOOKS_TARGET="$(relative_from "$REPO_ROOT/bin" "$SOURCE_REPO/bin/demo-hooks")"
+
+# Idempotent: only replace if missing or pointing somewhere else.
+update_symlink() {
+  local link="$1"
+  local target="$2"
+  if [[ -L "$link" ]]; then
+    local current
+    current="$(readlink "$link")"
+    if [[ "$current" == "$target" ]]; then
+      echo "[install-claude] ✓ $link → $target  (already correct)"
+      return
+    fi
+    echo "[install-claude]   $link → $current  (replacing)"
+    rm "$link"
+  elif [[ -e "$link" ]]; then
+    echo "[install-claude] ERROR: $link exists and is NOT a symlink." >&2
+    echo "  Refusing to overwrite real files. Inspect manually:" >&2
+    echo "    ls -la $link" >&2
+    exit 1
+  fi
+  ln -s "$target" "$link"
+  echo "[install-claude] ✓ $link → $target  (created)"
+}
+
+echo "[install-claude] Source: $SOURCE_REPO"
+echo "[install-claude] Target: $REPO_ROOT"
+echo
+
+update_symlink ".claude" "$CLAUDE_TARGET"
+update_symlink "bin/demo-hooks" "$HOOKS_TARGET"
+
+echo
+echo "[install-claude] Verifying symlinks resolve …"
+for link in ".claude" "bin/demo-hooks"; do
+  if [[ ! -e "$link" ]]; then
+    echo "  ✘ $link is dangling — target does not exist" >&2
+    exit 1
+  fi
+  echo "  ✓ $link resolves"
+done
+
+echo
+echo "[install-claude] Done. Try:"
+echo "    bin/demo-hooks status"
+echo "    claude --bare"

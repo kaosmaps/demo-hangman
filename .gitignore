@@ -1,0 +1,19 @@
+.DS_Store
+*.log
+.tmp/
+.env
+.env.local
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+
+# Demo state (per-user, never committed)
+.claude/.demo-mode
+.claude/.local-state/

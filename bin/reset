@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# bin/reset — restore the repo to the 'start' tag (the rehearsal baseline).
+#
+# Run this between live demos / rehearsals to wipe whatever the agent built
+# and return to the scaffold state.
+
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$REPO_ROOT"
+
+if ! git rev-parse --verify --quiet refs/tags/start >/dev/null; then
+  echo "[reset] ERROR: tag 'start' not found." >&2
+  echo "        This repo was set up incorrectly. The 'start' tag should pin" >&2
+  echo "        the rehearsal baseline (initial commit). Run:" >&2
+  echo "          git tag start <commit-sha>" >&2
+  exit 1
+fi
+
+echo "[reset] Resetting to tag 'start' …"
+git reset --hard start
+
+echo "[reset] Cleaning untracked files (preserving .venv/ and .demo-mode) …"
+git clean -fd -e .venv -e .claude/.demo-mode
+
+echo "[reset] Done. Ready for the next rehearsal."
+echo
+git log --oneline -3
